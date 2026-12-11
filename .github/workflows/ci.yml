@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    name: ruff + mypy (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements-dev.txt
+      - run: python -m ruff check --force-exclude app tests tools
+      - run: python -m mypy app tests
+
+  postgres16:
+    name: Alembic + pytest on PostgreSQL 16.4 (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: poc2551
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d poc2551"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PIC_TEST_DSN: postgresql+psycopg://postgres:postgres@localhost:5432/poc2551
+      PIC_DSN: postgresql+psycopg://postgres:postgres@localhost:5432/poc2551
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements-dev.txt
+      - name: server version
+        run: python -c "import psycopg,os; c=psycopg.connect(os.environ['PIC_TEST_DSN']); print(c.execute('select version()').fetchone()[0])"
+      - name: alembic upgrade head
+        run: python -m alembic upgrade head
+      - name: alembic check (zero drift)
+        run: python -m alembic check
+
+      - name: alembic downgrade base → upgrade head (round trip)
+        run: |
+          python -m alembic downgrade base
+          python -m alembic upgrade head
+      - name: end-to-end demo
+        run: python tools/demo.py
+      - name: pytest
+        run: python -m pytest -v
