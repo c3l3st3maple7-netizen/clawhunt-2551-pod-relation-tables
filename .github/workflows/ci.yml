@@ -53,7 +53,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -r requirements-dev.txt
       - name: server version
-        run: python -c "import psycopg,os; c=psycopg.connect(os.environ['PIC_TEST_DSN']); print(c.execute('select version()').fetchone()[0])"
+        run: >-
+          python -c "import os, psycopg; url = os.environ['PIC_TEST_DSN'].replace('+psycopg', '');
+          print(psycopg.connect(url).execute('select version()').fetchone()[0])"
       - name: alembic upgrade head
         run: python -m alembic upgrade head
       - name: alembic check (zero drift)
