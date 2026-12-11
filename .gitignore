@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv-clean/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.pgdata/
+*.log
+.DS_Store

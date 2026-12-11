@@ -1,0 +1,97 @@
+# QA evidence · S6-POD-002 (chapter / guest / related-item tables) · 2026-12-11T13:58:17Z UTC
+# host: Linux 6.12.118-guest-1.2 x86_64 · Python 3.12.16
+
+## 0. PostgreSQL server
+PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+## 1. Alembic on an empty database (qa_2551_doc)
+$ python -m alembic history
+56101905e85a -> 9f2b7c4d1e55 (head), one member company may appear only once per episode
+<base> -> 56101905e85a, chapter guest related tables
+
+$ python -m alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 56101905e85a, chapter guest related tables
+INFO  [alembic.runtime.migration] Running upgrade 56101905e85a -> 9f2b7c4d1e55, one member company may appear only once per episode
+
+$ python -m alembic check
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+No new upgrade operations detected.
+
+$ python -m alembic downgrade base
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 9f2b7c4d1e55 -> 56101905e85a, one member company may appear only once per episode
+INFO  [alembic.runtime.migration] Running downgrade 56101905e85a -> , chapter guest related tables
+
+$ psql -tAc "select count(*) from pg_tables where schemaname=public and tablename not like alembic%"
+0
+
+$ python -m alembic upgrade head   # second pass
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 56101905e85a, chapter guest related tables
+INFO  [alembic.runtime.migration] Running upgrade 56101905e85a -> 9f2b7c4d1e55, one member company may appear only once per episode
+
+## 2. ruff
+$ python -m ruff check --force-exclude app tests tools
+All checks passed!
+
+## 3. mypy
+$ python -m mypy app tests
+Success: no issues found in 13 source files
+
+## 4. pytest -v (real PostgreSQL 16.4, TCP + SCRAM, database qa_2551)
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /workspace/bounty-work/poc-2551
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.14.9, asyncio-1.5.0, cov-7.1.0, hypothesis-6.170.28, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 45 items
+
+tests/test_api.py ..........                                             [ 22%]
+tests/test_chapters.py ...................                               [ 64%]
+tests/test_guests.py ..............                                      [ 95%]
+tests/test_migration.py ..                                               [100%]
+
+============================= 45 passed in 23.54s ==============================
+
+## 5. tools/demo.py (HTTP surface in-process, database qa_2551_doc)
+episode 37989acd-4ae6-4b61-bc0e-d61913d82bbc · PostgreSQL 16
+- chapters (valid): HTTP 200 {"episode_id": "37989acd-4ae6-4b61-bc0e-d61913d82bbc", "chapters": [{"id": "202908ef-1db1-444e-a861-9dda9302a8e8", "start_sec": 0, "title": "开场", "summary": null, "sort_order": 0}, {"id": "036f728e-82ef-4046-8e11-40fef50f912a", "start_sec": 480, "title": "主题分享
+- chapters (first not 0 · duplicate · descending · beyond duration): HTTP 422 {"detail": {"code": "CHAPTER_VALIDATION_FAILED", "errors": [{"code": "DUPLICATE_START", "row": 3, "message": "start_sec=900 与第 2 章重复"}, {"code": "FIRST_NOT_ZERO", "row": 1, "message": "第一章必须从 0 开始，实际 60"}, {"code": "NOT_ASCENDING", "row": 3, "message": "start_
+- related items (6): HTTP 201 {"episode_id": "37989acd-4ae6-4b61-bc0e-d61913d82bbc", "saved": 6, "items": [{"item_type": "event", "item_id": "7d2cfa33-4f32-4bfb-88a5-dc5f1a8ed503", "sort_order": 0}, {"item_type": "course", "item_id": "7ea0450d-a9ab-431f-bd32-43531c03cc06", "sort_order": 1}
+- related items (7th): HTTP 422 {"detail": {"code": "RELATED_ITEMS_LIMIT", "row": 0, "message": "related items for one episode: 7 > 6", "count": 7, "limit": 6}}
+- guests (member + non-member with a signed letter): HTTP 201 {"episode_id": "37989acd-4ae6-4b61-bc0e-d61913d82bbc", "guests": [{"id": "b35ccd19-98bd-4a68-b2ca-61a9be6a5993", "guest_display_name": "虚构嘉宾甲", "guest_title": null, "role": "host", "member_company_id": "00000000-0000-0000-0000-0000000000a1", "authorization_id"
+- guests (non-member without a letter): HTTP 422 {"detail": {"code": "GUEST_VALIDATION_FAILED", "errors": [{"code": "GUEST_AUTHORIZATION_REQUIRED", "row": 1, "message": "非会员嘉宾必须提供授权书 authorization_id"}]}}
+- related items (read back through the stub): HTTP 200 {"episode_id": "37989acd-4ae6-4b61-bc0e-d61913d82bbc", "limit": 6, "items": [{"item_type": "event", "item_id": "7d2cfa33-4f32-4bfb-88a5-dc5f1a8ed503", "sort_order": 0, "title": "虚构秋季会员活动", "resolved": true}, {"item_type": "course", "item_id": "7ea0450d-a9ab-43
+after the refusals: related_items=6 (still 6), guests=2 (still 2)
+
+## 6. clean venv from requirements-dev.txt (Python 3.12.16)
+$ python3 -m venv .venv-clean && .venv-clean/bin/pip install -r requirements-dev.txt
+alembic           1.20.1
+fastapi           0.165.0
+httpx             0.28.1
+mypy              2.4.1
+psycopg           3.3.9
+psycopg-binary    3.3.9
+pydantic          2.14.4
+pytest            9.2.0
+ruff              0.17.6
+SQLAlchemy        2.1.9
+
+$ PYTHON=.venv-clean/bin/python sh scripts/test.sh
+postgres: PostgreSQL 16.4 on x86_64-pc-linux-gnu
+All checks passed!
+Success: no issues found in 13 source files
+45 passed in 21.79s
